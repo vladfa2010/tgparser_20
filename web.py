@@ -1955,7 +1955,7 @@ _RSS_CHANNELS = [c.strip() for c in os.getenv("RSS_CHANNELS", os.getenv("CHANNEL
 
 @app.get("/rss")
 async def rss_feed(
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(20, ge=1, le=200),
     channel: str = Query("", description="Filter by channel username(s), comma-separated"),
 ):
     return await rsscache.get(f"/rss:{channel}:{limit}", lambda: _rss_feed_impl(limit, channel))
@@ -2192,7 +2192,7 @@ async def _rss_opml_impl(request: Request):
 
 
 @app.get("/rss/{slug}")
-async def rss_by_slug(slug: str, limit: int = Query(50, ge=1, le=200)):
+async def rss_by_slug(slug: str, limit: int = Query(20, ge=1, le=200)):
     """Сводный фид группы (slug группы) либо персональный фид канала (username)."""
     return await rsscache.get(f"/rss/{slug}:{limit}", lambda: _rss_slug_impl(slug, limit))
 
