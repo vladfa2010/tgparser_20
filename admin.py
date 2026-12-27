@@ -372,6 +372,9 @@ td input{background:#0a0a1a;border:1px solid #1e293b;color:#e2e8f0;padding:5px 8
 .chip{display:inline-block;background:#1e293b;color:#00d4aa;padding:2px 10px;border-radius:20px;font-size:12px;font-weight:500}
 a.feedlink{color:#60a5fa;text-decoration:none;font-size:12px}
 a.feedlink:hover{text-decoration:underline}
+.hint-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;
+background:#1e293b;color:#64748b;font-size:12px;font-weight:700;cursor:help;margin-left:6px}
+.hint-icon:hover{background:#334155;color:#00d4aa}
 </style>
 </head>
 <body>
@@ -417,7 +420,7 @@ a.feedlink:hover{text-decoration:underline}
 <span class="muted">Постов в ленте (1–200):</span>
 <input id="feed-limit" type="number" min="1" max="200" size="6">
 <button class="btn" id="save-feed-limit">Сохранить</button>
-<span class="muted">по умолчанию 20 — столько Pulse забирает за прогон</span>
+<span class="hint-icon" title="Pulse забирает максимум 20 новостей за один прогон (items.slice в rssFetcher.ts). Если задать здесь больше 20, лишние посты Pulse не увидит. Меняйте оба лимита вместе.">?</span>
 </div>
 <div class="msg" id="msg-fl"></div>
 
