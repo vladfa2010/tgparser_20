@@ -334,6 +334,43 @@ async def put_feed_settings(body: FeedSettingsBody):
             "note": "Применено ко всем фидам; действует сразу"}
 
 
+# ─── Статистика (общая + по источникам) ──────────────────────
+@router.get("/api/admin/stats")
+async def get_stats():
+    async with async_session() as session:
+        totals = (await session.execute(text("""
+            SELECT
+              (SELECT count(*) FROM posts) AS posts_total,
+              (SELECT count(*) FROM posts WHERE published_at > now() - interval '24 hours') AS posts_24h,
+              (SELECT count(*) FROM posts WHERE published_at > now() - interval '7 days') AS posts_7d,
+              (SELECT count(*) FROM channels WHERE is_active) AS channels_active,
+              (SELECT count(*) FROM feed_groups) AS groups_total,
+              (SELECT max(finished_at) FROM parse_logs) AS last_cycle_at,
+              (SELECT count(DISTINCT channel_id) FROM parse_logs pl
+                WHERE pl.error_message IS NOT NULL
+                  AND pl.finished_at = (SELECT max(finished_at) FROM parse_logs pl2 WHERE pl2.channel_id = pl.channel_id)
+              ) AS channels_failing_now
+        """))).mappings().first()
+        rows = (await session.execute(text("""
+            SELECT c.id, c.username, c.title, c.is_active, c.last_parsed_at,
+                   g.title AS group_title,
+                   (SELECT count(*) FROM posts p WHERE p.channel_id = c.id) AS posts_total,
+                   (SELECT count(*) FROM posts p WHERE p.channel_id = c.id
+                     AND p.published_at > now() - interval '24 hours') AS posts_24h,
+                   (SELECT count(*) FROM posts p WHERE p.channel_id = c.id
+                     AND p.published_at > now() - interval '7 days') AS posts_7d,
+                   (SELECT round(avg(views_count)) FROM posts p WHERE p.channel_id = c.id) AS avg_views,
+                   (SELECT max(views_count) FROM posts p WHERE p.channel_id = c.id) AS max_views,
+                   (SELECT max(published_at) FROM posts p WHERE p.channel_id = c.id) AS last_post_at,
+                   (SELECT count(*) FROM parse_logs pl WHERE pl.channel_id = c.id) AS cycles,
+                   (SELECT pl.error_message FROM parse_logs pl WHERE pl.channel_id = c.id
+                     ORDER BY pl.finished_at DESC NULLS LAST LIMIT 1) AS last_error
+            FROM channels c LEFT JOIN feed_groups g ON g.id = c.group_id
+            ORDER BY c.is_active DESC, posts_total DESC
+        """))).mappings().all()
+        return {"totals": dict(totals), "channels": [dict(r) for r in rows]}
+
+
 # ─── Page ────────────────────────────────────────────────────
 ADMIN_HTML = """<!DOCTYPE html>
 <html lang="ru">
@@ -375,6 +412,14 @@ a.feedlink:hover{text-decoration:underline}
 .hint-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;
 background:#1e293b;color:#64748b;font-size:12px;font-weight:700;cursor:help;margin-left:6px}
 .hint-icon:hover{background:#334155;color:#00d4aa}
+.subnav{display:flex;gap:4px;margin-bottom:20px}
+.subnav button{background:#0f172a;border:1px solid #1e293b;color:#64748b;padding:8px 18px;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer}
+.subnav button.on{background:#00d4aa;color:#0a0a1a;border-color:#00d4aa;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.stat{background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:16px}
+.stat-v{font-size:24px;font-weight:700;color:#00d4aa}
+.stat-l{font-size:12px;color:#64748b;margin-top:4px}
+.stat-v.warn{color:#f87171}
 </style>
 </head>
 <body>
@@ -393,6 +438,21 @@ background:#1e293b;color:#64748b;font-size:12px;font-weight:700;cursor:help;marg
 <a href="/admin" class="on">&#9881;&#65039; Admin</a>
 </nav>
 
+<div class="subnav">
+<button id="tab-manage" class="on" onclick="showTab('manage')">Управление</button>
+<button id="tab-stats" onclick="showTab('stats')">Статистика</button>
+</div>
+
+<section id="sec-stats" style="display:none">
+<h2>Общая статистика</h2>
+<div class="stats" id="stat-cards"></div>
+<h2>По источникам</h2>
+<table><thead><tr>
+<th>@username</th><th>Название</th><th>Группа</th><th>Постов</th><th>За 24ч</th><th>За 7д</th><th>Ср. просмотры</th><th>Макс. просмотры</th><th>Последний пост</th><th>Циклов</th><th>Статус</th>
+</tr></thead><tbody id="stat-rows"></tbody></table>
+</section>
+
+<section id="sec-manage">
 <h2>Группы фидов <span class="muted">— каждая группа = свой RSS-поток /rss/{slug}</span></h2>
 <div class="row">
 <input id="new-group-title" placeholder="Название группы (напр. «Дивиденды»)" size="34">
@@ -415,6 +475,9 @@ background:#1e293b;color:#64748b;font-size:12px;font-weight:700;cursor:help;marg
 <th>@username</th><th>Название</th><th>Название в RSS</th><th>Группа</th><th>Постов</th><th>Последний пост</th><th>Прогон / ошибка</th><th>Активен</th><th>Фид</th><th>Действия</th>
 </tr></thead><tbody id="rows"></tbody></table>
 
+</section>
+
+<section id="sec-settings">
 <h2>Настройки фидов</h2>
 <div class="row">
 <span class="muted">Постов в ленте (1–200):</span>
@@ -440,10 +503,46 @@ background:#1e293b;color:#64748b;font-size:12px;font-weight:700;cursor:help;marg
 <button class="btn ghost" id="logout">Выйти</button>
 </div>
 <div class="msg" id="msg3"></div>
+</section>
 </div>
 
 <script>
 var GROUPS = [];
+function showTab(name){
+  document.getElementById('sec-manage').style.display = name==='manage' ? '' : 'none';
+  document.getElementById('sec-stats').style.display = name==='stats' ? '' : 'none';
+  document.getElementById('sec-settings').style.display = name==='manage' ? '' : 'none';
+  document.getElementById('tab-manage').className = name==='manage' ? 'on' : '';
+  document.getElementById('tab-stats').className = name==='stats' ? 'on' : '';
+  if (name==='stats') loadStats();
+}
+function fmtN(n){return n==null ? '—' : Number(n).toLocaleString('ru-RU');}
+function fmtT(t){return t ? String(t).slice(0,16).replace('T',' ') : '—';}
+async function loadStats(){
+  var d = await api('GET','/api/admin/stats');
+  var t = d.totals;
+  var cards = [
+    ['Постов всего', fmtN(t.posts_total)],
+    ['За 24 часа', fmtN(t.posts_24h)],
+    ['За 7 дней', fmtN(t.posts_7d)],
+    ['Каналов активно', fmtN(t.channels_active)],
+    ['Групп', fmtN(t.groups_total)],
+    ['Последний цикл', fmtT(t.last_cycle_at)],
+    ['Каналов с ошибкой', fmtN(t.channels_failing_now), t.channels_failing_now > 0 ? 'warn' : '']
+  ];
+  document.getElementById('stat-cards').innerHTML = cards.map(function(c){
+    return '<div class="stat"><div class="stat-v '+(c[2]||'')+'">'+c[1]+'</div><div class="stat-l">'+c[0]+'</div></div>';
+  }).join('');
+  document.getElementById('stat-rows').innerHTML = d.channels.map(function(c){
+    var status = c.last_error ? '<span class="err" title="'+esc(c.last_error)+'">⚠ ошибка</span>'
+      : (c.is_active ? '<span class="ok">OK</span>' : '<span class="muted">выкл</span>');
+    return '<tr class="'+(c.is_active?'':'off')+'">'
+      + '<td>@'+esc(c.username)+'</td><td>'+esc(c.title||'')+'</td><td>'+esc(c.group_title||'—')+'</td>'
+      + '<td>'+fmtN(c.posts_total)+'</td><td>'+fmtN(c.posts_24h)+'</td><td>'+fmtN(c.posts_7d)+'</td>'
+      + '<td>'+fmtN(c.avg_views)+'</td><td>'+fmtN(c.max_views)+'</td>'
+      + '<td>'+fmtT(c.last_post_at)+'</td><td>'+fmtN(c.cycles)+'</td><td>'+status+'</td></tr>';
+  }).join('');
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 async function api(method, url, body){
   var r = await fetch(url, {method:method, headers:{'Content-Type':'application/json'},
