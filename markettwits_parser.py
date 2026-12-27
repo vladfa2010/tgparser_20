@@ -201,7 +201,16 @@ class MarketTwitsParser:
         """Parse a single channel: upsert window / full history depending on mode."""
         # Перечитываем канал в текущей сессии (изменения флага backfill должны сохраняться)
         channel = await session.get(Channel, channel.id)
-        await self.sync_channel(session, channel)
+        try:
+            await self.sync_channel(session, channel)
+        except Exception as ex:
+            # Telegram иногда отдаёт сущности в layer, которого Telethon ещё не знает
+            # (TypeNotFoundError). Если метаданные уже известны — НЕ роняем прогон,
+            # парсим по закэшированному в сессии telegram_id.
+            if channel.telegram_id:
+                print(f"  [{channel.username}] meta-sync пропущен (Telethon: {type(ex).__name__}), парсим по кэшу")
+            else:
+                raise
 
         post_count = (await session.execute(
             select(func.count()).select_from(Post).where(Post.channel_id == channel.id)
@@ -218,7 +227,12 @@ class MarketTwitsParser:
         if LIMIT:
             window, mode = LIMIT, f"LIMIT={LIMIT}"
 
-        entity = await self.client.get_entity(channel.username)
+        # get_entity по username тянет свежий объект Channel с сервера — на нём и ловится
+        # Constructor ID; по числовому id берём закэшированную в сессии сущность (без сети).
+        if channel.telegram_id:
+            entity = await self.client.get_input_entity(channel.telegram_id)
+        else:
+            entity = await self.client.get_entity(channel.username)
         print(f"  [{channel.username}] mode={mode}, stored posts={post_count}")
 
         parsed_count = 0
