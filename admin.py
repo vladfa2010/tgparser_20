@@ -552,7 +552,7 @@ async function api(method, url, body){
   return d;
 }
 function groupSelect(c){
-  var s = '<select onchange="patch('+c.id+',{group_id:this.value===""?0:parseInt(this.value)})">'
+  var s = '<select onchange="patch('+c.id+',{group_id:this.value.length?parseInt(this.value):0})">'
     + '<option value=""'+((c.group_id==null)?' selected':'')+'>— без группы</option>';
   GROUPS.forEach(function(g){
     s += '<option value="'+g.id+'"'+(c.group_id===g.id?' selected':'')+'>'+esc(g.title)+'</option>';
