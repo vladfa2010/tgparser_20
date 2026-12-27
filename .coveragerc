@@ -1,0 +1,4 @@
+[run]
+# SQLAlchemy AsyncSession выполняет запросы через greenlet (greenlet_spawn):
+# без этого флага coverage теряет строки, выполненные вокруг await-сессий.
+concurrency = greenlet, thread
