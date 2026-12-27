@@ -113,8 +113,9 @@ async def list_channels():
                        (SELECT count(*) FROM posts p WHERE p.channel_id = c.id) AS post_count,
                        (SELECT max(p.published_at) FROM posts p WHERE p.channel_id = c.id) AS last_post_at,
                        (SELECT g.title FROM feed_groups g WHERE g.id = c.group_id) AS group_title,
+                       -- ошибка только из ПОСЛЕДНЕГО прогона: старое не мозолит глаза, если цикл уже здоров
                        (SELECT pl.error_message FROM parse_logs pl
-                         WHERE pl.channel_id = c.id AND pl.error_message IS NOT NULL
+                         WHERE pl.channel_id = c.id
                          ORDER BY pl.finished_at DESC NULLS LAST LIMIT 1) AS last_error,
                        (SELECT max(pl.finished_at) FROM parse_logs pl
                          WHERE pl.channel_id = c.id) AS last_run_at
