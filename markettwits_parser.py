@@ -242,7 +242,10 @@ class MarketTwitsParser:
 
         async def iterate():
             nonlocal parsed_count, skipped_errors, cursor_max
-            async for message in self.client.iter_messages(entity, limit=window, max_id=cursor_max):
+            iter_kwargs = {"limit": window}
+            if cursor_max is not None:
+                iter_kwargs["max_id"] = cursor_max  # None передавать нельзя — Telethon сравнивает max_id с id
+            async for message in self.client.iter_messages(entity, **iter_kwargs):
                 if not message.text and not message.media:
                     continue
                 try:
