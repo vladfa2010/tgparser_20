@@ -130,6 +130,17 @@ class FakeTelethonClient:
             return self.entity[username]
         return self.entity
 
+    async def get_input_entity(self, entity_id):
+        # парсер ходит по закэшированному telegram_id — имитация сессионного кеша Telethon
+        if isinstance(self.entity, Exception):
+            raise self.entity
+        if isinstance(self.entity, dict):
+            for v in self.entity.values():
+                if getattr(v, "id", None) == entity_id:
+                    return v
+            raise ValueError(f"entity {entity_id} not in cache")
+        return self.entity
+
     def iter_messages(self, entity, **kwargs):
         self.calls += 1
         self.kw_calls.append(dict(kwargs))
