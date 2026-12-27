@@ -236,13 +236,22 @@ class MarketTwitsParser:
             pending.clear()
             await session.commit()
 
+        skipped_errors = 0
         async for message in self.client.iter_messages(entity, limit=window):
             if not message.text and not message.media:
                 continue
+            try:
+                pending.append(self._message_values(channel.id, message))
+            except Exception as ex:
+                # экзотический тип сообщения (новый конструктор TG и т.п.) — пропускаем, не роняя прогон
+                skipped_errors += 1
+                print(f"  [{channel.username}] skip msg {message.id}: {ex}")
+                continue
             parsed_count += 1
-            pending.append(self._message_values(channel.id, message))
             if len(pending) >= FLUSH_EVERY:
                 await flush()
+        if skipped_errors:
+            print(f"  [{channel.username}] пропущено сообщений с ошибками: {skipped_errors}")
 
         await flush()
 

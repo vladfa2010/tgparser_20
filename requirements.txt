@@ -1,6 +1,6 @@
 # Версии закреплены (==) — supply chain: автодеплой не принесёт непроверенный мажорный релиз.
 # Обновления — через Dependabot (см. .github/dependabot.yml) с прогоном tests/smoke_v2_test.py.
-telethon==1.45.0
+telethon==1.46.0
 sqlalchemy[asyncio]==2.1.5
 asyncpg==0.32.0
 psycopg2-binary==2.9.10
