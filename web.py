@@ -118,9 +118,23 @@ PUBLIC_PATHS = ("/rss", "/rss/news", "/rss/analytics", "/login", "/api/auth/logi
 
 
 @app.middleware("http")
+async def auth_guard(request, call_next):
+    path = request.url.path
+    if path in PUBLIC_PATHS or path.startswith("/rss/"):
+        return await call_next(request)
+    if await auth.get_current_user(request):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return RedirectResponse(url="/login", status_code=302)
+
+
+@app.middleware("http")
 async def security_headers(request, call_next):
     """Базовые security-заголовки на все ответы (OWASP Secure Headers Project).
-    script-src разрешает cdn.jsdelivr.net — оттуда страницы графиков грузят ECharts."""
+    script-src разрешает cdn.jsdelivr.net — оттуда страницы графиков грузят ECharts.
+    Регистрируется ПОСЛЕ auth_guard → оборачивает его извне: заголовки попадают и на
+    короткие ответы auth_guard (401/redirect), а не только на ответы роутов."""
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -136,18 +150,6 @@ async def security_headers(request, call_next):
         "base-uri 'self'"
     )
     return response
-
-
-@app.middleware("http")
-async def auth_guard(request, call_next):
-    path = request.url.path
-    if path in PUBLIC_PATHS or path.startswith("/rss/"):
-        return await call_next(request)
-    if await auth.get_current_user(request):
-        return await call_next(request)
-    if path.startswith("/api/"):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
-    return RedirectResponse(url="/login", status_code=302)
 
 
 @app.on_event("startup")
