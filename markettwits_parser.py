@@ -237,19 +237,41 @@ class MarketTwitsParser:
             await session.commit()
 
         skipped_errors = 0
-        async for message in self.client.iter_messages(entity, limit=window):
-            if not message.text and not message.media:
-                continue
+        skipped_pages = 0
+        cursor_max = None  # для возобновления после битой страницы (max_id — старше этого id)
+
+        async def iterate():
+            nonlocal parsed_count, skipped_errors, cursor_max
+            async for message in self.client.iter_messages(entity, limit=window, max_id=cursor_max):
+                if not message.text and not message.media:
+                    continue
+                try:
+                    pending.append(self._message_values(channel.id, message))
+                except Exception as ex:
+                    # экзотический тип сообщения — пропускаем, не роняя прогон
+                    skipped_errors += 1
+                    print(f"  [{channel.username}] skip msg {message.id}: {ex}")
+                    continue
+                parsed_count += 1
+                cursor_max = message.id  # запоминаем позицию для возобновления после битой страницы
+                if len(pending) >= FLUSH_EVERY:
+                    await flush()
+
+        while True:
             try:
-                pending.append(self._message_values(channel.id, message))
+                await iterate()
+                break  # дошли до конца истории
             except Exception as ex:
-                # экзотический тип сообщения (новый конструктор TG и т.п.) — пропускаем, не роняя прогон
-                skipped_errors += 1
-                print(f"  [{channel.username}] skip msg {message.id}: {ex}")
-                continue
-            parsed_count += 1
-            if len(pending) >= FLUSH_EVERY:
-                await flush()
+                # Telegram отдал страницу с неизвестным конструктором (новый формат контента,
+                # которого Telethon ещё не знает) — пропускаем всю страницу (~100 сообщений)
+                # и продолжаем старше. Потери минимальны, прогон не умирает.
+                last_committed = cursor_max
+                skipped_pages += 1
+                print(f"  [{channel.username}] битая страница пропущена ({type(ex).__name__}: {str(ex)[:80]})")
+                if cursor_max is None or skipped_pages > 100:
+                    print(f"  [{channel.username}] прерывание: слишком много битых страниц подряд")
+                    raise
+                cursor_max = cursor_max - 100  # перепрыгиваем страницу с битым объектом
         if skipped_errors:
             print(f"  [{channel.username}] пропущено сообщений с ошибками: {skipped_errors}")
 
