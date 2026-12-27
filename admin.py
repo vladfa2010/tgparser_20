@@ -6,7 +6,11 @@ Channel management lives in the DB (not env): the parser picks up
 changes on its next cron run. Channels are grouped via feed_groups —
 each group is its own RSS feed /rss/{slug}.
 """
+import json
+import os
 import re
+import urllib.error
+import urllib.request
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -15,7 +19,7 @@ from sqlalchemy import select, text
 
 import rsscache
 from auth import require_admin
-from db import Channel, FeedGroup, ParseLog, Post, async_session
+from db import Channel, FeedGroup, ParseLog, Post, async_session, get_setting, set_setting
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
@@ -60,6 +64,42 @@ class GroupCreate(BaseModel):
 class GroupPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
     slug: str | None = Field(default=None, max_length=200)
+
+
+SCHEDULE_CHOICES = (1, 2, 3, 5, 10, 15, 30)
+
+
+class ScheduleBody(BaseModel):
+    minutes: int
+
+
+def _cron_schedule_to_minutes(schedule: str) -> int | None:
+    schedule = (schedule or "").strip()
+    if schedule == "* * * * *":
+        return 1
+    if schedule.startswith("*/"):
+        try:
+            return int(schedule.split()[0][2:])
+        except ValueError:
+            return None
+    return None
+
+
+def _render_cron_schedule() -> int | None:
+    """Текущее расписание крона с Render API; None если API не настроен/недоступен."""
+    token = os.getenv("RENDER_API_TOKEN", "")
+    cron_id = os.getenv("RENDER_CRON_SERVICE_ID", "")
+    if not token or not cron_id:
+        return None
+    try:
+        req = urllib.request.Request(
+            f"https://api.render.com/v1/services/{cron_id}",
+            headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            sched = json.loads(r.read()).get("serviceDetails", {}).get("schedule", "")
+        return _cron_schedule_to_minutes(sched)
+    except Exception:
+        return None
 
 
 # ─── Channels API ────────────────────────────────────────────
@@ -233,6 +273,44 @@ async def delete_group(group_id: int):
     return {"ok": True}
 
 
+# ─── Частота обновления (расписание cron на Render) ──────────
+@router.get("/api/admin/schedule")
+async def get_schedule():
+    async with async_session() as session:
+        minutes = int(await get_setting(session, "refresh_interval_min", "5") or 5)
+    applied = _render_cron_schedule()
+    return {"minutes": minutes, "applied": applied, "choices": list(SCHEDULE_CHOICES)}
+
+
+@router.post("/api/admin/schedule")
+async def set_schedule(body: ScheduleBody):
+    if body.minutes not in SCHEDULE_CHOICES:
+        raise HTTPException(400, f"Допустимые значения: {SCHEDULE_CHOICES}")
+    token = os.getenv("RENDER_API_TOKEN", "")
+    cron_id = os.getenv("RENDER_CRON_SERVICE_ID", "")
+    if not token or not cron_id:
+        raise HTTPException(500, "Render API не настроен на сервисе (RENDER_API_TOKEN / RENDER_CRON_SERVICE_ID)")
+    sched = "* * * * *" if body.minutes == 1 else f"*/{body.minutes} * * * *"
+    req = urllib.request.Request(
+        f"https://api.render.com/v1/services/{cron_id}",
+        data=json.dumps({"serviceDetails": {"schedule": sched}}).encode(),
+        method="PATCH",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            if r.status != 200:
+                raise HTTPException(502, f"Render API вернул HTTP {r.status}")
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, f"Render API: HTTP {e.code} — меняйте расписание вручную в дашборде")
+    except urllib.error.URLError as e:
+        raise HTTPException(502, f"Render API недоступен: {e.reason}")
+    async with async_session() as session:
+        await set_setting(session, "refresh_interval_min", str(body.minutes))
+        await session.commit()
+    return {"ok": True, "minutes": body.minutes, "schedule": sched,
+            "note": "Расписание обновлено, действует со следующего прогона"}
+
+
 # ─── Page ────────────────────────────────────────────────────
 ADMIN_HTML = """<!DOCTYPE html>
 <html lang="ru">
@@ -310,6 +388,14 @@ a.feedlink:hover{text-decoration:underline}
 <table><thead><tr>
 <th>@username</th><th>Название</th><th>Название в RSS</th><th>Группа</th><th>Постов</th><th>Последний пост</th><th>Прогон / ошибка</th><th>Активен</th><th>Фид</th><th>Действия</th>
 </tr></thead><tbody id="rows"></tbody></table>
+
+<h2>Частота обновления</h2>
+<div class="row">
+<select id="sched-minutes"></select>
+<button class="btn" id="save-schedule">Применить</button>
+<span class="muted">как часто парсер обходит каналы (расписание cron на Render)</span>
+</div>
+<div class="msg" id="msg-sched"></div>
 
 <h2>Доступ</h2>
 <div class="row">
@@ -406,6 +492,24 @@ document.getElementById('save-pwd').onclick = async function(){
     document.getElementById('cur-pwd').value=''; document.getElementById('new-pwd').value='';
   }catch(e){ var m=document.getElementById('msg3'); m.textContent=e.message; m.className='msg err'; }
 };
+async function loadSchedule(){
+  try{
+    var d = await api('GET','/api/admin/schedule');
+    var sel = document.getElementById('sched-minutes');
+    sel.innerHTML = d.choices.map(function(m){
+      var label = m === 1 ? 'каждую минуту' : 'каждые ' + m + ' мин';
+      var cur = (m === d.minutes) ? ' (задано)' : ((d.applied === m && m !== d.minutes) ? ' (на cron)' : '');
+      return '<option value="'+m+'"'+(m === d.minutes ? ' selected' : '')+'>'+label+cur+'</option>';
+    }).join('');
+  }catch(e){ document.getElementById('msg-sched').textContent = e.message; document.getElementById('msg-sched').className='msg err'; }
+}
+document.getElementById('save-schedule').onclick = async function(){
+  var m = parseInt(document.getElementById('sched-minutes').value);
+  try{ var d = await api('POST','/api/admin/schedule', {minutes: m});
+    var el = document.getElementById('msg-sched'); el.textContent = d.note; el.className='msg ok'; loadSchedule();
+  }catch(e){ var el = document.getElementById('msg-sched'); el.textContent = e.message; el.className='msg err'; }
+};
+loadSchedule();
 document.getElementById('logout').onclick = async function(){ await api('POST','/api/auth/logout'); location.href='/login'; };
 load();
 </script>
