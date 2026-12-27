@@ -323,7 +323,7 @@ a.feedlink:hover{text-decoration:underline}
 
 <script>
 var GROUPS = [];
-function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 async function api(method, url, body){
   var r = await fetch(url, {method:method, headers:{'Content-Type':'application/json'},
     body: body?JSON.stringify(body):undefined});

@@ -317,7 +317,8 @@ class MarketTwitsParser:
                     log.posts_parsed = parsed
                     log.posts_new = new
                 except Exception as e:
-                    log.error_message = f"[{channel.username}] {str(e)}"
+                    # первая строка, без бинарных дампов — в логах не должно быть простыней
+                    log.error_message = f"[{channel.username}] {str(e).splitlines()[0][:300]}"
                     print(f"ERROR parsing {channel.username}: {e}")
                     # Прерывание бэкфилла НЕ снимает флаг — докачаем с места обрыва
                 finally:

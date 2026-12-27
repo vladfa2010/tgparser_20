@@ -2150,7 +2150,8 @@ async def rss_opml(request: Request):
 async def _rss_opml_impl(request: Request):
     try:
         from email.utils import format_datetime
-        base = str(request.base_url).rstrip("/")
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        base = f"{proto}://{request.url.netloc}".rstrip("/")
 
         def esc(s):
             return s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
