@@ -346,8 +346,8 @@ async function load(){
     return '<tr><td><span class="chip">'+esc(g.title)+'</span></td>'
       + '<td><a class="feedlink" href="/rss/'+esc(g.slug)+'" target="_blank">/rss/'+esc(g.slug)+'</a></td>'
       + '<td>'+(g.channel_count||0)+'</td>'
-      + '<td><button class="btn sm ghost" onclick="renameGroup('+g.id+",'"+esc(g.title)+"')\">Переименовать</button> "
-      + '<button class="btn sm danger" onclick="delGroup('+g.id+",'"+esc(g.title)+"')\">Удалить</button></td></tr>";
+      + '<td><button class="btn sm ghost" data-gid="'+g.id+'" data-name="'+esc(g.title)+'" onclick="renameGroup(this)">Переименовать</button> '
+      + '<button class="btn sm danger" data-gid="'+g.id+'" data-name="'+esc(g.title)+'" onclick="delGroup(this)">Удалить</button></td></tr>';
   }).join('') || '<tr><td colspan="4" class="muted">Групп нет — создайте первую выше</td></tr>';
 
   var d = await api('GET','/api/admin/channels');
@@ -367,22 +367,22 @@ async function load(){
       + '<td>'+run+err+'</td>'
       + '<td><button class="btn sm ghost" onclick="patch('+c.id+',{is_active:'+(!c.is_active)+'})">'+(c.is_active?'выкл':'вкл')+'</button></td>'
       + '<td><a class="feedlink" href="/rss/'+esc(c.username)+'" target="_blank">RSS</a></td>'
-      + '<td><button class="btn sm ghost" onclick="backfill('+c.id+')">Докачать всё</button> '
-      + '<button class="btn sm danger" onclick="del('+c.id+",'"+esc(c.username)+"')\">Удалить</button></td></tr>";
+      + '<td><button class="btn sm ghost" data-cid="'+c.id+'" onclick="backfill(this)">Докачать всё</button> '
+      + '<button class="btn sm danger" data-cid="'+c.id+'" data-name="'+esc(c.username)+'" onclick="del(this)">Удалить</button></td></tr>';
   }).join('');
 }
 async function patch(id, body){ try{ await api('PATCH','/api/admin/channels/'+id, body); load(); }catch(e){ alert(e.message); } }
-async function backfill(id){ try{ var d = await api('POST','/api/admin/channels/'+id+'/backfill'); alert(d.note); }catch(e){ alert(e.message); } }
-async function del(id, name){ if(!confirm('Удалить @'+name+'? Посты выпадут из RSS и статистики.')) return;
-  try{ await api('DELETE','/api/admin/channels/'+id); load(); }catch(e){ alert(e.message); } }
-async function renameGroup(id, title){
-  var t = prompt('Новое название группы:', title);
+async function backfill(el){ try{ var d = await api('POST','/api/admin/channels/'+el.dataset.cid+'/backfill'); alert(d.note); }catch(e){ alert(e.message); } }
+async function del(el){ if(!confirm('Удалить @'+el.dataset.name+'? Посты выпадут из RSS и статистики.')) return;
+  try{ await api('DELETE','/api/admin/channels/'+el.dataset.cid); load(); }catch(e){ alert(e.message); } }
+async function renameGroup(el){
+  var t = prompt('Новое название группы:', el.dataset.name);
   if (t === null || !t.trim()) return;
-  try{ await api('PATCH','/api/admin/groups/'+id, {title:t.trim()}); load(); }catch(e){ alert(e.message); }
+  try{ await api('PATCH','/api/admin/groups/'+el.dataset.gid, {title:t.trim()}); load(); }catch(e){ alert(e.message); }
 }
-async function delGroup(id, title){
-  if(!confirm('Удалить группу «'+title+'»? Каналы останутся (без группы), их фиды не пострадают.')) return;
-  try{ await api('DELETE','/api/admin/groups/'+id); load(); }catch(e){ alert(e.message); }
+async function delGroup(el){
+  if(!confirm('Удалить группу «'+el.dataset.name+'»? Каналы останутся (без группы), их фиды не пострадают.')) return;
+  try{ await api('DELETE','/api/admin/groups/'+el.dataset.gid); load(); }catch(e){ alert(e.message); }
 }
 document.getElementById('add-group').onclick = async function(){
   try{ var d = await api('POST','/api/admin/groups',
