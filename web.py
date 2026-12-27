@@ -1953,11 +1953,20 @@ async def chart_pairs(days: int = Query(7, ge=1, le=90)):
 _RSS_CHANNELS = [c.strip() for c in os.getenv("RSS_CHANNELS", os.getenv("CHANNELS", "markettwits")).split(",") if c.strip()]
 
 
+async def _feed_limit_or_default(limit, session):
+    """Лимит из параметра ?limit= либо из настройки rss_feed_limit (дефолт 20)."""
+    if limit is not None:
+        return limit
+    return int(await get_setting(session, "rss_feed_limit", "20") or 20)
+
+
 @app.get("/rss")
 async def rss_feed(
-    limit: int = Query(20, ge=1, le=200),
+    limit: int | None = Query(None, ge=1, le=200),
     channel: str = Query("", description="Filter by channel username(s), comma-separated"),
 ):
+    async with async_session() as s:
+        limit = await _feed_limit_or_default(limit, s)
     return await rsscache.get(f"/rss:{channel}:{limit}", lambda: _rss_feed_impl(limit, channel))
 
 
@@ -2192,8 +2201,10 @@ async def _rss_opml_impl(request: Request):
 
 
 @app.get("/rss/{slug}")
-async def rss_by_slug(slug: str, limit: int = Query(20, ge=1, le=200)):
+async def rss_by_slug(slug: str, limit: int | None = Query(None, ge=1, le=200)):
     """Сводный фид группы (slug группы) либо персональный фид канала (username)."""
+    async with async_session() as s:
+        limit = await _feed_limit_or_default(limit, s)
     return await rsscache.get(f"/rss/{slug}:{limit}", lambda: _rss_slug_impl(slug, limit))
 
 

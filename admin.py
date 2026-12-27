@@ -73,6 +73,10 @@ class ScheduleBody(BaseModel):
     minutes: int
 
 
+class FeedSettingsBody(BaseModel):
+    limit: int = Field(ge=1, le=200)
+
+
 def _cron_schedule_to_minutes(schedule: str) -> int | None:
     schedule = (schedule or "").strip()
     if schedule == "* * * * *":
@@ -312,6 +316,24 @@ async def set_schedule(body: ScheduleBody):
             "note": "Расписание обновлено, действует со следующего прогона"}
 
 
+# ─── Настройки фидов (сколько постов отдавать) ───────────────
+@router.get("/api/admin/feed-settings")
+async def get_feed_settings():
+    async with async_session() as session:
+        limit = int(await get_setting(session, "rss_feed_limit", "20") or 20)
+    return {"limit": limit}
+
+
+@router.put("/api/admin/feed-settings")
+async def put_feed_settings(body: FeedSettingsBody):
+    async with async_session() as session:
+        await set_setting(session, "rss_feed_limit", str(body.limit))
+        await session.commit()
+    rsscache.invalidate()
+    return {"ok": True, "limit": body.limit,
+            "note": "Применено ко всем фидам; действует сразу"}
+
+
 # ─── Page ────────────────────────────────────────────────────
 ADMIN_HTML = """<!DOCTYPE html>
 <html lang="ru">
@@ -389,6 +411,15 @@ a.feedlink:hover{text-decoration:underline}
 <table><thead><tr>
 <th>@username</th><th>Название</th><th>Название в RSS</th><th>Группа</th><th>Постов</th><th>Последний пост</th><th>Прогон / ошибка</th><th>Активен</th><th>Фид</th><th>Действия</th>
 </tr></thead><tbody id="rows"></tbody></table>
+
+<h2>Настройки фидов</h2>
+<div class="row">
+<span class="muted">Постов в ленте (1–200):</span>
+<input id="feed-limit" type="number" min="1" max="200" size="6">
+<button class="btn" id="save-feed-limit">Сохранить</button>
+<span class="muted">по умолчанию 20 — столько Pulse забирает за прогон</span>
+</div>
+<div class="msg" id="msg-fl"></div>
 
 <h2>Частота обновления</h2>
 <div class="row">
@@ -493,6 +524,18 @@ document.getElementById('save-pwd').onclick = async function(){
     document.getElementById('cur-pwd').value=''; document.getElementById('new-pwd').value='';
   }catch(e){ var m=document.getElementById('msg3'); m.textContent=e.message; m.className='msg err'; }
 };
+async function loadFeedLimit(){
+  try{ var d = await api('GET','/api/admin/feed-settings');
+    document.getElementById('feed-limit').value = d.limit;
+  }catch(e){ document.getElementById('msg-fl').textContent = e.message; document.getElementById('msg-fl').className='msg err'; }
+}
+document.getElementById('save-feed-limit').onclick = async function(){
+  var v = parseInt(document.getElementById('feed-limit').value);
+  try{ var d = await api('PUT','/api/admin/feed-settings', {limit: v});
+    var el = document.getElementById('msg-fl'); el.textContent = d.note; el.className='msg ok';
+  }catch(e){ var el = document.getElementById('msg-fl'); el.textContent = e.message; el.className='msg err'; }
+};
+loadFeedLimit();
 async function loadSchedule(){
   try{
     var d = await api('GET','/api/admin/schedule');
