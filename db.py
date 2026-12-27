@@ -17,6 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import NullPool
 
 # Render дает postgres://... — SQLAlchemy async требует postgresql+asyncpg://
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -26,7 +27,14 @@ elif DATABASE_URL.startswith("postgresql://") and "+asyncpg" not in DATABASE_URL
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
 
 Base = declarative_base()
-engine = create_async_engine(DATABASE_URL) if DATABASE_URL else None
+# testability: под pytest каждый тест получает свой event loop, а соединения
+# пула по умолчанию привязаны к loop'у создания (InterfaceError при reuse).
+# NullPool не кэширует соединения — живём без пула в тестах, в проде без изменений.
+# TimeZone=UTC — как на проде (Render): сегменты premarket/market считаются по UTC.
+_connect_args = {"server_settings": {"TimeZone": "UTC"}} if os.getenv("TG_PARSER_TEST") else {}
+_poolclass = NullPool if os.getenv("TG_PARSER_TEST") else None
+engine = create_async_engine(DATABASE_URL, poolclass=_poolclass,
+                             connect_args=_connect_args) if DATABASE_URL else None
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False) if engine else None
 
 
