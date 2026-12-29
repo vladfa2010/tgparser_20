@@ -487,6 +487,8 @@ background:#1e293b;color:#64748b;font-size:12px;font-weight:700;cursor:help;marg
 </div>
 <div class="msg" id="msg-fl"></div>
 
+<p class="muted" style="margin-bottom:12px">Все фиды одним файлом: <a class="feedlink" href="/rss/opml" target="_blank">/rss/opml</a><span id="opml-copy"></span></p>
+
 <h2>Частота обновления</h2>
 <div class="row">
 <select id="sched-minutes"></select>
@@ -515,6 +517,19 @@ function showTab(name){
   document.getElementById('tab-manage').className = name==='manage' ? 'on' : '';
   document.getElementById('tab-stats').className = name==='stats' ? 'on' : '';
   if (name==='stats') loadStats();
+}
+async function copyUrl(el){
+  var url = el.dataset.url;
+  try{
+    await navigator.clipboard.writeText(url);
+    var old = el.textContent; el.textContent = '\u2713';
+    setTimeout(function(){ el.textContent = old; }, 1200);
+  }catch(e){
+    prompt('\u0421\u043a\u043e\u043f\u0438\u0440\u0443\u0439\u0442\u0435 \u0432\u0440\u0443\u0447\u043d\u0443\u044e:', url);
+  }
+}
+function copyBtn(url){
+  return ' <button class="btn sm ghost" data-url="'+esc(url)+'" onclick="copyUrl(this)" title="\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c URL \u0432 \u0431\u0443\u0444\u0435\u0440">\\u29c9</button>';
 }
 function fmtN(n){return n==null ? '—' : Number(n).toLocaleString('ru-RU');}
 function fmtT(t){return t ? String(t).slice(0,16).replace('T',' ') : '—';}
@@ -564,7 +579,7 @@ async function load(){
   GROUPS = gd.groups;
   document.getElementById('group-rows').innerHTML = GROUPS.map(function(g){
     return '<tr><td><span class="chip">'+esc(g.title)+'</span></td>'
-      + '<td><a class="feedlink" href="/rss/'+esc(g.slug)+'" target="_blank">/rss/'+esc(g.slug)+'</a></td>'
+      + '<td><a class="feedlink" href="/rss/'+esc(g.slug)+'" target="_blank">/rss/'+esc(g.slug)+'</a>'+copyBtn(location.origin+'/rss/'+g.slug)+'</td>'
       + '<td>'+(g.channel_count||0)+'</td>'
       + '<td><button class="btn sm ghost" data-gid="'+g.id+'" data-name="'+esc(g.title)+'" onclick="renameGroup(this)">Переименовать</button> '
       + '<button class="btn sm danger" data-gid="'+g.id+'" data-name="'+esc(g.title)+'" onclick="delGroup(this)">Удалить</button></td></tr>';
@@ -586,7 +601,7 @@ async function load(){
       + '<td>'+last+'</td>'
       + '<td>'+run+err+'</td>'
       + '<td><button class="btn sm ghost" onclick="patch('+c.id+',{is_active:'+(!c.is_active)+'})">'+(c.is_active?'выкл':'вкл')+'</button></td>'
-      + '<td><a class="feedlink" href="/rss/'+esc(c.username)+'" target="_blank">RSS</a></td>'
+      + '<td><a class="feedlink" href="/rss/'+esc(c.username)+'" target="_blank">RSS</a>'+copyBtn(location.origin+'/rss/'+c.username)+'</td>'
       + '<td><button class="btn sm ghost" data-cid="'+c.id+'" onclick="backfill(this)">Докачать всё</button> '
       + '<button class="btn sm danger" data-cid="'+c.id+'" data-name="'+esc(c.username)+'" onclick="del(this)">Удалить</button></td></tr>';
   }).join('');
@@ -655,6 +670,7 @@ document.getElementById('save-schedule').onclick = async function(){
     var el = document.getElementById('msg-sched'); el.textContent = d.note; el.className='msg ok'; loadSchedule();
   }catch(e){ var el = document.getElementById('msg-sched'); el.textContent = e.message; el.className='msg err'; }
 };
+document.getElementById('opml-copy').innerHTML = copyBtn(location.origin+'/rss/opml');
 loadSchedule();
 document.getElementById('logout').onclick = async function(){ await api('POST','/api/auth/logout'); location.href='/login'; };
 load();
