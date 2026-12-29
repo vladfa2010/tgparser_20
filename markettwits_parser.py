@@ -227,11 +227,16 @@ class MarketTwitsParser:
         if LIMIT:
             window, mode = LIMIT, f"LIMIT={LIMIT}"
 
-        # get_entity по username тянет свежий объект Channel с сервера — на нём и ловится
-        # Constructor ID; по числовому id берём закэшированную в сессии сущность (без сети).
+        # Цепочка разрешения сущности: (1) закэшированная в сессии по telegram_id — быстро
+        # и без декодирования свежих объектов; (2) свежий запрос по username. Падаем, только
+        # если не сработали оба (например, сущность канала в layer, которого Telethon не знает).
+        entity = None
         if channel.telegram_id:
-            entity = await self.client.get_input_entity(channel.telegram_id)
-        else:
+            try:
+                entity = await self.client.get_input_entity(channel.telegram_id)
+            except Exception:
+                print(f"  [{channel.username}] сущность не в кеше сессии, запрашиваем по username")
+        if entity is None:
             entity = await self.client.get_entity(channel.username)
         print(f"  [{channel.username}] mode={mode}, stored posts={post_count}")
 
